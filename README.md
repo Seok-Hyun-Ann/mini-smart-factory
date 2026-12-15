@@ -1,5 +1,7 @@
 # 작은 스마트 공장 — 3D 가상 시운전
 
+**바로 보기: https://seok-hyun-ann.github.io/mini-smart-factory/**
+
 > 실제 PLC 제어 프로그램(IEC 61131-3 ST)이 브라우저 속 3D 분류 컨베이어를 움직이는 **가상 시운전(Virtual Commissioning)** 데모입니다.
 > 제어 로직은 JavaScript로 다시 짜지 않았습니다. ST 원본을 **MATIEC으로 C로 변환하고 emscripten으로 WebAssembly로 빌드**해, 브라우저 안에서 10 ms 스캔으로 그대로 실행합니다.
 > JavaScript는 설비 모델(벨트·상자·센서·실린더의 움직임)과 화면만 맡습니다.

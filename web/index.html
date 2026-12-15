@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>작은 스마트 공장 - 가상 시운전</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root { --bg: #1d232b; --panel: rgba(16, 21, 27, 0.9); --line: #2d3641; --text: #e8edf2; --dim: #8592a0; --on: #4fdc7e; --red: #ff4b4b; --amber: #f2b33d; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: 'Malgun Gothic', 'Noto Sans KR', sans-serif; overflow: hidden; }
+      #view { position: absolute; top: 0; bottom: 0; left: 312px; right: 312px; }
+      .panel { position: absolute; top: 10px; bottom: 10px; width: 292px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; overflow-y: auto; }
+      #io-panel { left: 10px; }
+      #op-panel { right: 10px; }
+      h1 { font-size: 15px; margin: 0 0 2px; }
+      h2 { font-size: 12px; color: var(--dim); font-weight: normal; margin: 10px 0 4px; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+      .sub { color: var(--dim); font-size: 11px; margin-bottom: 4px; }
+      table { width: 100%; border-collapse: collapse; }
+      td { padding: 1px 2px; vertical-align: middle; }
+      td.addr { color: var(--dim); font-family: Consolas, monospace; width: 48px; }
+      .tag { display: none; }
+      td.bit { width: 22px; text-align: center; font-family: Consolas, monospace; color: var(--dim); }
+      td.bit.on { color: #0d1a12; background: var(--on); border-radius: 3px; font-weight: bold; }
+      .stat { display: flex; justify-content: space-between; align-items: center; padding: 2px 0; font-size: 13px; }
+      .stat b { font-family: Consolas, monospace; font-size: 14px; }
+      .stat b.alarm { color: var(--red); }
+      #alarm-bits { list-style: none; margin: 2px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
+      #alarm-bits li { color: var(--dim); padding: 1px 4px; border-radius: 3px; }
+      #alarm-bits li.active { color: #fff; background: #a32424; }
+      .lamps { display: flex; gap: 10px; justify-content: space-between; margin: 4px 0 2px; }
+      .lamp { display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--dim); font-size: 11px; }
+      .lamp i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #46505b; background: #262c33; }
+      .lamp[data-lamp="LAMP_RUN"].on i { background: var(--on); box-shadow: 0 0 10px var(--on); }
+      .lamp[data-lamp="LAMP_ALARM"].on i { background: var(--red); box-shadow: 0 0 10px var(--red); }
+      .lamp[data-lamp="BUZZER"].on i { background: var(--amber); box-shadow: 0 0 10px var(--amber); animation: beep 0.5s steps(2) infinite; }
+      .lamp[data-lamp="LAMP_AUTO"].on i { background: #4aa3ff; box-shadow: 0 0 10px #4aa3ff; }
+      .lamp.on { color: var(--text); }
+      @keyframes beep { 50% { opacity: 0.35; } }
+      .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+      .grid.two { grid-template-columns: 1fr 1fr; }
+      button { font: inherit; font-size: 12px; color: var(--text); background: #33404d; border: 1px solid #52606e; border-radius: 5px; padding: 7px 4px; cursor: pointer; user-select: none; touch-action: none; }
+      button:hover { background: #40505f; }
+      button[aria-pressed="true"] { background: #6b7a88; border-color: #c4ced8; }
+      #btn-start, #btn-start-rev { background: #1f6b3a; border-color: #2f9a55; }
+      #btn-start[aria-pressed="true"], #btn-start-rev[aria-pressed="true"] { background: #2fae5d; }
+      #btn-stop { background: #7a2a2a; border-color: #a84040; }
+      #btn-stop[aria-pressed="true"] { background: #b03a3a; }
+      #btn-emg { background: #c81e1e; border: 3px solid #f2c230; border-radius: 50%; width: 74px; height: 74px; font-weight: bold; justify-self: center; }
+      #btn-emg[aria-pressed="true"] { background: #7d1010; box-shadow: inset 0 3px 8px #000; }
+      #btn-reset { background: #2a4f7a; border-color: #3f6fa8; }
+      #btn-auto { font-weight: bold; }
+      #btn-auto[data-value="1"] { background: #234e78; border-color: #4aa3ff; }
+      #btn-auto[data-value="0"] { background: #6b5320; border-color: var(--amber); }
+      .fault[aria-pressed="true"] { background: #a32424; border-color: #ff7a7a; }
+      .row { display: flex; gap: 8px; align-items: center; }
+      .row > * { flex: 1; }
+      .note { color: var(--dim); font-size: 11px; margin-top: 3px; line-height: 1.4; }
+    </style>
+  </head>
+  <body>
+    <div id="view"></div>
+
+    <section id="io-panel" class="panel">
+      <h1>분류 컨베이어 가상 시운전</h1>
+      <div class="sub">PLC 프로그램(IEC 61131-3 ST)이 10 ms마다 스캔</div>
+      <h2>상태</h2>
+      <div class="stat"><span>운전 상태 STATE</span><b data-io="STATE">-</b></div>
+      <div class="stat"><span>A품 수량 CNT_A</span><b data-io="CNT_A">-</b></div>
+      <div class="stat"><span>B품 수량 CNT_B</span><b data-io="CNT_B">-</b></div>
+      <div class="stat"><span>알람 코드 ALARM_CODE</span><b data-io="ALARM_CODE">-</b></div>
+      <ul id="alarm-bits"></ul>
+      <h2>입력 (%IX)</h2>
+      <table><tbody id="io-inputs"></tbody></table>
+      <h2>출력 (%QX)</h2>
+      <table><tbody id="io-outputs"></tbody></table>
+    </section>
+
+    <section id="op-panel" class="panel">
+      <h1>조작반</h1>
+      <div class="lamps">
+        <div class="lamp" data-lamp="LAMP_RUN"><i></i>운전</div>
+        <div class="lamp" data-lamp="LAMP_ALARM"><i></i>알람</div>
+        <div class="lamp" data-lamp="BUZZER"><i></i>부저</div>
+        <div class="lamp" data-lamp="LAMP_AUTO"><i></i>자동</div>
+      </div>
+
+      <h2>운전</h2>
+      <div class="grid">
+        <button id="btn-start">정회전 기동</button>
+        <button id="btn-start-rev">역회전 기동</button>
+        <button id="btn-stop">정지</button>
+      </div>
+      <div class="row" style="margin-top: 8px">
+        <button id="btn-emg">비상정지</button>
+        <div>
+          <button id="btn-reset" style="width: 100%">알람 리셋</button>
+          <div class="note">비상정지는 누르면 잠긴다. 다시 눌러 해제한 뒤 리셋.</div>
+        </div>
+      </div>
+
+      <h2>모드 선택</h2>
+      <div class="row">
+        <button id="btn-auto">자동</button>
+        <div class="note">수동에서는 조그와 수동 푸셔만 동작</div>
+      </div>
+
+      <h2>수동 조작 (누르는 동안)</h2>
+      <div class="grid">
+        <button id="btn-jog-fwd">조그 정회전</button>
+        <button id="btn-jog-rev">조그 역회전</button>
+        <button id="btn-push-man">푸셔 전진</button>
+      </div>
+
+      <h2>제품 투입</h2>
+      <div class="grid two">
+        <button id="btn-box-a">A품 투입</button>
+        <button id="btn-box-b">B품 투입</button>
+      </div>
+      <div class="note">입구 앞에 상자 1개를 놓는다. 앞 상자가 분류를 마친 뒤 다음 상자를 넣는다.</div>
+
+      <h2>고장 주입</h2>
+      <div class="grid">
+        <button id="fault-overload" class="fault">과부하</button>
+        <button id="fault-sensor-entry" class="fault">센서 고장</button>
+        <button id="fault-cylinder" class="fault">실린더 걸림</button>
+      </div>
+      <div class="note">과부하: 열동계전기 트립. 센서 고장: 입구 센서가 항상 감지(ON 고착). 실린더 걸림: 푸셔가 움직이지 않음. 다시 누르면 복구.</div>
+    </section>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

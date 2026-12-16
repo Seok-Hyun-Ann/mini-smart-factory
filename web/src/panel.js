@@ -64,7 +64,8 @@ export function createPanel(sim) {
     alarmList.appendChild(li);
   }
 
-  const scans = () => sim.snapshot().state.scans;
+  // Press timing counts PLC scans; a remote view without the scan count supplies its own clock.
+  const scans = sim.pressClock ?? (() => sim.snapshot().state.scans);
   const pendingRelease = new Map(); // operator input -> scan count from which it may be released
 
   // Momentary push button: pressed while the pointer is held down.

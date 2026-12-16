@@ -9,7 +9,13 @@ import { createPanel } from './panel.js';
 // Boxes that have left the belt are kept for display; the oldest are removed past these counts.
 const KEEP_OFF_BELT = { pushed: 2, end: 8, start: 4 };
 
-createFactorySim().then(start);
+// ?mode=modbus: the plant and the PLC run in the OT processes (npm run ot) and
+// this page only draws what the bridge reports. Default: everything in the page.
+if (new URLSearchParams(location.search).get('mode') === 'modbus') {
+  import('./modbus/view.js').then((m) => m.startModbusView());
+} else {
+  createFactorySim().then(start);
+}
 
 function start(sim) {
   const scene = createScene(document.getElementById('view'));

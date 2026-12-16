@@ -13,6 +13,10 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # Safety net: the run-mode denial tests flood a loopback worker. They are
+    # bounded in code (duration + request caps) and poll for the effect with a
+    # per-test deadline, but cap the whole job so a stuck socket can never hang CI.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
 

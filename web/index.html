@@ -56,13 +56,46 @@
       .row { display: flex; gap: 8px; align-items: center; }
       .row > * { flex: 1; }
       .note { color: var(--dim); font-size: 11px; margin-top: 3px; line-height: 1.4; }
+      .modbus-only { display: none; }
+      body[data-mode="modbus"] .modbus-only { display: block; }
+      /* 3D 뷰 / 좌패널 출처 표시, Modbus 모드에서만 */
+      .src-tag { display: none; }
+      body[data-mode="modbus"] .src-tag { display: inline-block; font-size: 10px; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; margin-left: 6px; vertical-align: middle; }
+      #view-tag { position: absolute; top: 12px; left: 324px; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 4px 9px; font-size: 11px; color: var(--dim); }
+      #view-tag b { color: var(--text); }
+      /* Modbus 모드 하단 패널: 공격 버튼 + 연결 상태 + 탐지 알림 */
+      #ot-panel { position: absolute; left: 322px; right: 322px; bottom: 10px; height: 250px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 12px; display: flex; flex-direction: column; }
+      #ot-panel h2 { margin-top: 6px; }
+      #ot-conn[data-value="1"] { color: var(--on); }
+      #ot-conn[data-value="0"] { color: var(--red); }
+      #ot-link { color: var(--dim); font-size: 11px; }
+      #ot-link.stale { color: var(--amber); }
+      #ot-link.down { color: var(--red); }
+      #ot-panel .row { flex: none; }
+      #ot-panel .row > * { flex: none; }
+      #ot-attacks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 6px 0; flex: none; }
+      #ot-attacks button { background: #5a2a5e; border-color: #9a4fa0; padding: 6px 4px; font-size: 11px; line-height: 1.25; text-align: left; }
+      #ot-attacks button .tech { color: #e0b8e4; font-size: 10px; }
+      #ot-attacks button[data-running="1"] { background: #a33ba9; border-color: #e07ae8; }
+      #ot-attacks button[data-impl="0"] { background: #333a42; border-color: #4a545f; color: var(--dim); cursor: not-allowed; }
+      #ot-attack-status { color: var(--amber); }
+      #ot-alerts { list-style: none; margin: 4px 0 0; padding: 0; font-family: Consolas, 'Malgun Gothic', monospace; font-size: 11px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+      #ot-alerts li { padding: 2px 4px; border-left: 3px solid var(--red); margin-bottom: 2px; background: rgba(163, 36, 36, 0.18); white-space: nowrap; }
+      #ot-alerts li.attack { border-left-color: #9a4fa0; background: rgba(154, 79, 160, 0.15); }
+      #ot-alerts li.proc { border-left-color: var(--amber); background: rgba(242, 179, 61, 0.14); }
+      #ot-alerts li.empty { border-left-color: var(--line); background: none; color: var(--dim); white-space: normal; }
+      /* 기동 지연 대기 표시: PLC가 RUN이 아닐 때 눌린 기동 버튼에만 (상태 반영) */
+      #btn-start[data-wait="1"], #btn-start-rev[data-wait="1"] { animation: wait-pulse 0.8s ease-in-out infinite; }
+      #btn-start[data-wait="1"]::after, #btn-start-rev[data-wait="1"]::after { content: ' 대기'; font-size: 10px; color: var(--amber); }
+      @keyframes wait-pulse { 50% { border-color: var(--amber); } }
     </style>
   </head>
   <body>
     <div id="view"></div>
+    <div id="view-tag" class="modbus-only">3D 화면 = <b>현장 (원격 I/O 국)</b> · 실제 센서·코일</div>
 
     <section id="io-panel" class="panel">
-      <h1>분류 컨베이어 가상 시운전</h1>
+      <h1>분류 컨베이어 가상 시운전<span class="src-tag">PLC가 보는 값 (HMI)</span></h1>
       <div class="sub">PLC 프로그램(IEC 61131-3 ST)이 10 ms마다 스캔</div>
       <h2>상태</h2>
       <div class="stat"><span>운전 상태 STATE</span><b data-io="STATE">-</b></div>
@@ -126,6 +159,13 @@
         <button id="fault-cylinder" class="fault">실린더 걸림</button>
       </div>
       <div class="note">과부하: 열동계전기 트립. 센서 고장: 입구 센서가 항상 감지(ON 고착). 실린더 걸림: 푸셔가 움직이지 않음. 다시 누르면 복구.</div>
+    </section>
+
+    <section id="ot-panel" class="modbus-only">
+      <div class="row" style="gap: 16px"><b>Modbus/TCP 모드 — 공격 (ATT&amp;CK for ICS)</b><span id="ot-conn">-</span><span id="ot-link"></span><span id="ot-attack-status"></span></div>
+      <div id="ot-attacks"></div>
+      <h2 style="margin-top: 2px">탐지 알림 (네트워크 + 공정 연계 규칙)</h2>
+      <ul id="ot-alerts"><li class="empty">아직 알림 없음 — 공격을 실행하면 여기에 표시됩니다.</li></ul>
     </section>
 
     <script type="module" src="/src/main.js"></script>

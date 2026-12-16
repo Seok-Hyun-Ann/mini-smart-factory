@@ -6,10 +6,13 @@
     "wasm": "node scripts/wasm.mjs",
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && vite build",
-    "test": "npm run wasm && node --test \"test/**/*.test.js\""
+    "ot": "node ot/launch.mjs",
+    "test": "npm run wasm && node --test \"test/**/*.test.js\"",
+    "ot:capture": "node ot/capture.mjs"
   },
   "dependencies": {
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "playwright-core": "^1.66.0",

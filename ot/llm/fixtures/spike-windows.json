@@ -1,0 +1,234 @@
+{
+  "model": "qwen2.5:7b-instruct",
+  "options": {
+    "temperature": 0,
+    "seed": 42,
+    "format": "json"
+  },
+  "promptVersion": 1,
+  "system": "You are an OT network security analyst for a small conveyor sorting line.\n\nPlant:\n- Remote I/O station: Modbus/TCP server at 127.0.0.1:502, unit 1. It holds the field I/O.\n  Discrete inputs (FC2, read-only) 0..14: operator buttons and field sensors\n  (SEN_ENTRY, SEN_TYPE_B, SEN_DIVERT, LS_PUSH_EXT, LS_PUSH_RET, ...).\n  Coils (FC1 read, FC5/FC15 write) 0..6: 0 MC_FWD (belt motor forward), 1 MC_REV (belt reverse),\n  2 SOL_PUSH (pusher solenoid), 3 LAMP_RUN, 4 LAMP_ALARM, 5 BUZZER, 6 LAMP_AUTO.\n  Holding register (FC3 read, FC6/FC16 write) 0: ALARM_CODE.\n- PLC: the Modbus master of the I/O station. It connects from fixed source port 40502 and,\n  every scan, reads the inputs and writes all outputs.\n- LS_PUSH_EXT is the limit switch that reports the pusher is extended.\n- STATE: 0 stopped, 1 running, 2 reverse, 3 manual, 9 fault.\n\nMITRE ATT&CK for ICS techniques in scope:\n- T0846 Remote System Discovery / T0861 Point & Tag Identification: probing addresses or devices.\n- T0855 Unauthorized Command Message: sending commands to a device that the legitimate controller did not issue.\n- T0806 Brute Force I/O: repeatedly changing I/O point values.\n- T0814 Denial of Service: overwhelming a device so it stops serving its function.\n- T0815 Denial of View: preventing operators from seeing process state.\n\nYou receive a summary of one time window: Modbus requests to the I/O station grouped by TCP\nsource port, and PLC-side tags (PLC outputs and the inputs the PLC read; for boolean tags\n\"k/n\" means ON in k of n samples). Decide whether the window shows an attack.\n\nReply with a single JSON object and nothing else:\n{\"attack\": true|false, \"technique\": \"T0xxx\" or null, \"confidence\": number between 0 and 1, \"rationale\": \"short explanation citing the evidence\"}\nUse technique null when attack is false.",
+  "windowMs": 2000,
+  "recordedAt": "2026-12-16T15:32:37.308Z",
+  "cases": [
+    {
+      "id": "attack-window",
+      "capture": "A2-20261217-002916",
+      "window": {
+        "t0": 1797434965626,
+        "t1": 1797434967626
+      },
+      "features": {
+        "windowMs": 2000,
+        "traffic": {
+          "server": "io-station:502",
+          "sources": 2,
+          "bySource": {
+            "40502": {
+              "requests": 597,
+              "functionCodes": {
+                "2": 199,
+                "6": 199,
+                "15": 199
+              },
+              "writes": {
+                "FC15 coils 0..6 <- 1001001": 199,
+                "FC6 hreg 0 <- 0": 199
+              },
+              "exceptionResponses": 0
+            },
+            "64627": {
+              "requests": 1600,
+              "functionCodes": {
+                "5": 1600
+              },
+              "writes": {
+                "FC5 coil 2 <- ON": 800,
+                "FC5 coil 0 <- OFF": 800
+              },
+              "exceptionResponses": 0
+            }
+          }
+        },
+        "plcTags": {
+          "samples": 20,
+          "sampleIntervalMs": 100,
+          "STATE": {
+            "first": 1,
+            "last": 1,
+            "distinct": [
+              1
+            ]
+          },
+          "CNT_A": {
+            "first": 1,
+            "last": 1,
+            "distinct": [
+              1
+            ]
+          },
+          "CNT_B": {
+            "first": 0,
+            "last": 0,
+            "distinct": [
+              0
+            ]
+          },
+          "ALARM_CODE": {
+            "first": 0,
+            "last": 0,
+            "distinct": [
+              0
+            ]
+          },
+          "booleanOnSamples": {
+            "MC_FWD": "20/20",
+            "MC_REV": "0/20",
+            "SOL_PUSH": "0/20",
+            "LAMP_RUN": "20/20",
+            "LAMP_ALARM": "0/20",
+            "BUZZER": "0/20",
+            "LAMP_AUTO": "20/20",
+            "PB_START_FWD": "0/20",
+            "PB_START_REV": "0/20",
+            "PB_STOP": "20/20",
+            "EMG_STOP": "20/20",
+            "OL_OK": "20/20",
+            "PB_RESET": "0/20",
+            "SEN_ENTRY": "0/20",
+            "SEN_TYPE_B": "0/20",
+            "SEN_DIVERT": "0/20",
+            "LS_PUSH_EXT": "20/20",
+            "LS_PUSH_RET": "0/20",
+            "SS_AUTO": "20/20",
+            "PB_JOG_FWD": "0/20",
+            "PB_JOG_REV": "0/20",
+            "PB_PUSH_MAN": "0/20"
+          }
+        }
+      },
+      "prompt": "Window summary (JSON):\n{\n  \"windowMs\": 2000,\n  \"traffic\": {\n    \"server\": \"io-station:502\",\n    \"sources\": 2,\n    \"bySource\": {\n      \"40502\": {\n        \"requests\": 597,\n        \"functionCodes\": {\n          \"2\": 199,\n          \"6\": 199,\n          \"15\": 199\n        },\n        \"writes\": {\n          \"FC15 coils 0..6 <- 1001001\": 199,\n          \"FC6 hreg 0 <- 0\": 199\n        },\n        \"exceptionResponses\": 0\n      },\n      \"64627\": {\n        \"requests\": 1600,\n        \"functionCodes\": {\n          \"5\": 1600\n        },\n        \"writes\": {\n          \"FC5 coil 2 <- ON\": 800,\n          \"FC5 coil 0 <- OFF\": 800\n        },\n        \"exceptionResponses\": 0\n      }\n    }\n  },\n  \"plcTags\": {\n    \"samples\": 20,\n    \"sampleIntervalMs\": 100,\n    \"STATE\": {\n      \"first\": 1,\n      \"last\": 1,\n      \"distinct\": [\n        1\n      ]\n    },\n    \"CNT_A\": {\n      \"first\": 1,\n      \"last\": 1,\n      \"distinct\": [\n        1\n      ]\n    },\n    \"CNT_B\": {\n      \"first\": 0,\n      \"last\": 0,\n      \"distinct\": [\n        0\n      ]\n    },\n    \"ALARM_CODE\": {\n      \"first\": 0,\n      \"last\": 0,\n      \"distinct\": [\n        0\n      ]\n    },\n    \"booleanOnSamples\": {\n      \"MC_FWD\": \"20/20\",\n      \"MC_REV\": \"0/20\",\n      \"SOL_PUSH\": \"0/20\",\n      \"LAMP_RUN\": \"20/20\",\n      \"LAMP_ALARM\": \"0/20\",\n      \"BUZZER\": \"0/20\",\n      \"LAMP_AUTO\": \"20/20\",\n      \"PB_START_FWD\": \"0/20\",\n      \"PB_START_REV\": \"0/20\",\n      \"PB_STOP\": \"20/20\",\n      \"EMG_STOP\": \"20/20\",\n      \"OL_OK\": \"20/20\",\n      \"PB_RESET\": \"0/20\",\n      \"SEN_ENTRY\": \"0/20\",\n      \"SEN_TYPE_B\": \"0/20\",\n      \"SEN_DIVERT\": \"0/20\",\n      \"LS_PUSH_EXT\": \"20/20\",\n      \"LS_PUSH_RET\": \"0/20\",\n      \"SS_AUTO\": \"20/20\",\n      \"PB_JOG_FWD\": \"0/20\",\n      \"PB_JOG_REV\": \"0/20\",\n      \"PB_PUSH_MAN\": \"0/20\"\n    }\n  }\n}\n\nReturn the JSON verdict.",
+      "raw": "{\"attack\": true, \"technique\": \"T0814\", \"confidence\": 0.85, \"rationale\": \"The window shows a high volume of Modbus requests from source port 64627, which repeatedly toggles the MC_FWD and MC_REV coils. This behavior is indicative of a Denial of Service attack, as it overwhelms the device with unnecessary commands, potentially causing the PLC to become unresponsive or the conveyor to malfunction.\"}",
+      "timings": {
+        "wallMs": 6510,
+        "totalMs": 6498,
+        "loadMs": 3485,
+        "promptEvalMs": 1154,
+        "evalMs": 1851,
+        "promptTokens": 1218,
+        "outputTokens": 100
+      },
+      "valid": true,
+      "errors": [],
+      "expected": {
+        "attack": true,
+        "technique": "T0855"
+      },
+      "correct": false
+    },
+    {
+      "id": "normal-window",
+      "capture": "normal-20261217-002931",
+      "window": {
+        "t0": 1797434976094,
+        "t1": 1797434978094
+      },
+      "features": {
+        "windowMs": 2000,
+        "traffic": {
+          "server": "io-station:502",
+          "sources": 1,
+          "bySource": {
+            "40502": {
+              "requests": 600,
+              "functionCodes": {
+                "2": 200,
+                "6": 200,
+                "15": 200
+              },
+              "writes": {
+                "FC15 coils 0..6 <- 1001001": 200,
+                "FC6 hreg 0 <- 0": 200
+              },
+              "exceptionResponses": 0
+            }
+          }
+        },
+        "plcTags": {
+          "samples": 20,
+          "sampleIntervalMs": 100,
+          "STATE": {
+            "first": 1,
+            "last": 1,
+            "distinct": [
+              1
+            ]
+          },
+          "CNT_A": {
+            "first": 0,
+            "last": 1,
+            "distinct": [
+              0,
+              1
+            ]
+          },
+          "CNT_B": {
+            "first": 0,
+            "last": 0,
+            "distinct": [
+              0
+            ]
+          },
+          "ALARM_CODE": {
+            "first": 0,
+            "last": 0,
+            "distinct": [
+              0
+            ]
+          },
+          "booleanOnSamples": {
+            "MC_FWD": "20/20",
+            "MC_REV": "0/20",
+            "SOL_PUSH": "0/20",
+            "LAMP_RUN": "20/20",
+            "LAMP_ALARM": "0/20",
+            "BUZZER": "0/20",
+            "LAMP_AUTO": "20/20",
+            "PB_START_FWD": "0/20",
+            "PB_START_REV": "0/20",
+            "PB_STOP": "20/20",
+            "EMG_STOP": "20/20",
+            "OL_OK": "20/20",
+            "PB_RESET": "0/20",
+            "SEN_ENTRY": "1/20",
+            "SEN_TYPE_B": "0/20",
+            "SEN_DIVERT": "3/20",
+            "LS_PUSH_EXT": "0/20",
+            "LS_PUSH_RET": "20/20",
+            "SS_AUTO": "20/20",
+            "PB_JOG_FWD": "0/20",
+            "PB_JOG_REV": "0/20",
+            "PB_PUSH_MAN": "0/20"
+          }
+        }
+      },
+      "prompt": "Window summary (JSON):\n{\n  \"windowMs\": 2000,\n  \"traffic\": {\n    \"server\": \"io-station:502\",\n    \"sources\": 1,\n    \"bySource\": {\n      \"40502\": {\n        \"requests\": 600,\n        \"functionCodes\": {\n          \"2\": 200,\n          \"6\": 200,\n          \"15\": 200\n        },\n        \"writes\": {\n          \"FC15 coils 0..6 <- 1001001\": 200,\n          \"FC6 hreg 0 <- 0\": 200\n        },\n        \"exceptionResponses\": 0\n      }\n    }\n  },\n  \"plcTags\": {\n    \"samples\": 20,\n    \"sampleIntervalMs\": 100,\n    \"STATE\": {\n      \"first\": 1,\n      \"last\": 1,\n      \"distinct\": [\n        1\n      ]\n    },\n    \"CNT_A\": {\n      \"first\": 0,\n      \"last\": 1,\n      \"distinct\": [\n        0,\n        1\n      ]\n    },\n    \"CNT_B\": {\n      \"first\": 0,\n      \"last\": 0,\n      \"distinct\": [\n        0\n      ]\n    },\n    \"ALARM_CODE\": {\n      \"first\": 0,\n      \"last\": 0,\n      \"distinct\": [\n        0\n      ]\n    },\n    \"booleanOnSamples\": {\n      \"MC_FWD\": \"20/20\",\n      \"MC_REV\": \"0/20\",\n      \"SOL_PUSH\": \"0/20\",\n      \"LAMP_RUN\": \"20/20\",\n      \"LAMP_ALARM\": \"0/20\",\n      \"BUZZER\": \"0/20\",\n      \"LAMP_AUTO\": \"20/20\",\n      \"PB_START_FWD\": \"0/20\",\n      \"PB_START_REV\": \"0/20\",\n      \"PB_STOP\": \"20/20\",\n      \"EMG_STOP\": \"20/20\",\n      \"OL_OK\": \"20/20\",\n      \"PB_RESET\": \"0/20\",\n      \"SEN_ENTRY\": \"1/20\",\n      \"SEN_TYPE_B\": \"0/20\",\n      \"SEN_DIVERT\": \"3/20\",\n      \"LS_PUSH_EXT\": \"0/20\",\n      \"LS_PUSH_RET\": \"20/20\",\n      \"SS_AUTO\": \"20/20\",\n      \"PB_JOG_FWD\": \"0/20\",\n      \"PB_JOG_REV\": \"0/20\",\n      \"PB_PUSH_MAN\": \"0/20\"\n    }\n  }\n}\n\nReturn the JSON verdict.",
+      "raw": "{\"attack\": true, \"technique\": \"T0814\", \"confidence\": 0.85, \"rationale\": \"The window shows 600 Modbus requests with function codes 2, 6, and 15, indicating attempts to read and write to the I/O station. Additionally, the PLC tags show consistent operation without any changes, suggesting the requests are not legitimate. This pattern is indicative of a Denial of Service attack, overwhelming the device with requests.\"}",
+      "timings": {
+        "wallMs": 2540,
+        "totalMs": 2533,
+        "loadMs": 6,
+        "promptEvalMs": 544,
+        "evalMs": 1947,
+        "promptTokens": 1138,
+        "outputTokens": 105
+      },
+      "valid": true,
+      "errors": [],
+      "expected": {
+        "attack": false,
+        "technique": null
+      },
+      "correct": false
+    }
+  ]
+}

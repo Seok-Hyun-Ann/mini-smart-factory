@@ -196,7 +196,13 @@ tshark -r dataset/A2-*/station.pcap -Y 'modbus.func_code==5' -T fields -e tcp.sr
 - **결정적(가상 시계, 단일 프로세스)**: 정상 운전 10분 오탐 0, A1 정찰 탐지·공장 무영향, A2·A3 공격 영향+탐지+라벨, 그리고 탐지 규칙 상호작용(플러드 게이트·링크 게이트·Denial of View).
 - **실행 모드 bounded(실제 프로세스)**: A4·A5를 라인 가동+상자 흐름 상태로 띄워 **효과가 임계 이상 + 탐지 + 오탐 0**을 확인합니다. 플러드는 코드에서 시간·요청 수로 묶이고, 테스트는 효과가 나타날 때까지 상한 시간 안에서만 폴링합니다(러너 속도와 무관하게 안정).
 
-> 화면·pcap 캡처(`docs/img/`에 추가 예정): OT 탐지 화면, A4/A5 중 뷰 상태, Wireshark Modbus 해석 캡처.
+화면 캡처(`npm run ot` 라이브 렌더):
+
+![정상 운전 — 현장(원격 I/O 국)과 PLC가 보는 값(HMI)이 일치, 알림 없음](docs/img/screen-ot-normal.png)
+
+![A2 무단 명령 — 공격자가 코일을 직접 써서 NET-UNAUTH-WRITE + PROC-COIL-MISMATCH 탐지](docs/img/screen-ot-a2-detect.png)
+
+![A5 뷰 거부 — HMI 화면이 멈춰도(현장은 계속 동작) NET-FLOOD-HMI 탐지](docs/img/screen-ot-a5-denial-of-view.png)
 
 ## 6. 출처
 

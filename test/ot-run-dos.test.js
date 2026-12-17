@@ -46,38 +46,46 @@ async function withRig(fn) {
   // relay the HMI (:1502) traffic summary to the station detector, as the real
   // launcher/capture do (NET-FLOOD-HMI also has an in-process observeView path)
   plc.on('message', (m) => { if (m?.type === 'traffic') sendIpc(station, m); });
-  await sleep(1800);
-
-  const ws = new WebSocket(`ws://127.0.0.1:${P.ws}`);
-  const alerts = [];
-  const scanSamples = []; // { tMs, scans } for freeze-span measurement
-  let lastState = null;
-  ws.on('message', (d) => {
-    let m; try { m = JSON.parse(d); } catch { return; }
-    if (m.type === 'alert') alerts.push(m);
-    else if (m.type === 'state') { lastState = m; scanSamples.push({ tMs: Date.now(), scans: m.plc?.state?.scans ?? 0 }); }
-  });
-  await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
-  const send = (m) => ws.send(JSON.stringify(m));
-  await sleep(400);
-
-  // bring the line up (retry the start pulse, honoring the ~0.5 s restart delay)
-  for (let i = 0; i < 20; i++) {
-    send({ type: 'setOperator', name: 'PB_START_FWD', value: true });
-    await sleep(120);
-    send({ type: 'setOperator', name: 'PB_START_FWD', value: false });
-    await sleep(300);
-    if (lastState?.field?.coils?.MC_FWD) break;
-  }
-  const readStats = () => { try { return JSON.parse(fs.readFileSync(statsFile, 'utf8')); } catch { return null; } };
-  const boxes = ['A', 'B', 'A', 'B'];
-  let bi = 0;
-  const spawnNext = () => send({ type: 'spawnBox', box: boxes[bi++ % boxes.length] });
-
+  let ws = null;
   try {
+    // wait until the station's WebSocket is actually listening (a fixed sleep
+    // raced the child start-up under load and failed with ECONNREFUSED)
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      const c = new WebSocket(`ws://127.0.0.1:${P.ws}`);
+      const ok = await new Promise((res) => { c.once('open', () => res(true)); c.once('error', () => res(false)); });
+      if (ok) { ws = c; break; }
+      try { c.terminate(); } catch { /* ignore */ }
+      if (Date.now() > deadline) throw new Error(`station WebSocket :${P.ws} did not open within 15 s`);
+      await sleep(200);
+    }
+    const alerts = [];
+    const scanSamples = []; // { tMs, scans } for freeze-span measurement
+    let lastState = null;
+    ws.on('message', (d) => {
+      let m; try { m = JSON.parse(d); } catch { return; }
+      if (m.type === 'alert') alerts.push(m);
+      else if (m.type === 'state') { lastState = m; scanSamples.push({ tMs: Date.now(), scans: m.plc?.state?.scans ?? 0 }); }
+    });
+    const send = (m) => ws.send(JSON.stringify(m));
+    await sleep(400);
+
+    // bring the line up (retry the start pulse, honoring the ~0.5 s restart delay)
+    for (let i = 0; i < 20; i++) {
+      send({ type: 'setOperator', name: 'PB_START_FWD', value: true });
+      await sleep(120);
+      send({ type: 'setOperator', name: 'PB_START_FWD', value: false });
+      await sleep(300);
+      if (lastState?.field?.coils?.MC_FWD) break;
+    }
+    const readStats = () => { try { return JSON.parse(fs.readFileSync(statsFile, 'utf8')); } catch { return null; } };
+    const boxes = ['A', 'B', 'A', 'B'];
+    let bi = 0;
+    const spawnNext = () => send({ type: 'spawnBox', box: boxes[bi++ % boxes.length] });
+
     await fn({ send, alerts, scanSamples, readStats, getState: () => lastState, spawnNext });
   } finally {
-    try { ws.close(); } catch { /* ignore */ }
+    try { ws?.close(); } catch { /* ignore */ }
     for (const c of kids) sendIpc(c, 'shutdown');
     await Promise.all(kids.map((c) => new Promise((res) => {
       if (c.exitCode != null) return res();

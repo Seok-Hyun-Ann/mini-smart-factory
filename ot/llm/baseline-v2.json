@@ -1,0 +1,44 @@
+{
+  "capture": "calib-normal-long-B",
+  "windowMs": 2000,
+  "stepMs": 250,
+  "windows": 74,
+  "ranges": {
+    "plcRequests": {
+      "min": 597,
+      "max": 600
+    },
+    "plcFc2": {
+      "min": 199,
+      "max": 200
+    },
+    "plcFc6": {
+      "min": 199,
+      "max": 200
+    },
+    "plcFc15": {
+      "min": 199,
+      "max": 200
+    },
+    "otherSources": {
+      "min": 0,
+      "max": 0
+    },
+    "pusherExtendedWhileNotCommanded": {
+      "min": 0,
+      "max": 1
+    },
+    "pusherNotExtendedWhileCommanded": {
+      "min": 0,
+      "max": 2
+    },
+    "pusherBothLimitSwitchesOff": {
+      "min": 0,
+      "max": 2
+    },
+    "msFieldDiffersFromPlcCommand": {
+      "min": 0,
+      "max": 0
+    }
+  }
+}

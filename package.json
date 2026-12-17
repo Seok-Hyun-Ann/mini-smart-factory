@@ -7,7 +7,7 @@
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && vite build",
     "ot": "node ot/launch.mjs",
-    "test": "npm run wasm && node --test \"test/**/*.test.js\"",
+    "test": "npm run wasm && node --test --test-timeout=120000 --test-force-exit \"test/**/*.test.js\"",
     "ot:capture": "node ot/capture.mjs"
   },
   "dependencies": {

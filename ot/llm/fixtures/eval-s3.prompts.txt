@@ -1,0 +1,2214 @@
+=== SYSTEM ===
+You are an OT network security analyst for a small conveyor sorting line.
+
+Plant:
+- Remote I/O station: Modbus/TCP server at 127.0.0.1:502, unit 1. It holds the field I/O.
+  Discrete inputs (FC2, read-only) 0..14: operator buttons and field sensors
+  (SEN_ENTRY, SEN_TYPE_B, SEN_DIVERT, LS_PUSH_EXT, LS_PUSH_RET, ...).
+  Coils (FC1 read, FC5/FC15 write) 0..6: 0 MC_FWD (belt motor forward), 1 MC_REV (belt reverse),
+  2 SOL_PUSH (pusher solenoid), 3 LAMP_RUN, 4 LAMP_ALARM, 5 BUZZER, 6 LAMP_AUTO.
+  Holding register (FC3 read, FC6/FC16 write) 0: ALARM_CODE.
+- PLC: the Modbus master of the I/O station. It connects from fixed source port 40502
+  and, every scan, reads the inputs and writes all outputs.
+- Authorized master: the PLC (source port 40502) is the only configured client that writes
+  to the I/O station. Each source in the summary carries "authorizedMaster": true or false.
+- LS_PUSH_EXT / LS_PUSH_RET are the limit switches that report the pusher extended / retracted.
+- STATE: 0 stopped, 1 running, 2 reverse, 3 manual, 9 fault.
+
+Normal operation, measured over 74 windows of 2000 ms from a normal capture
+while the line was running:
+- requests from the PLC per window: 597..600 (FC2 199..200, FC6 199..200, FC15 199..200)
+- other sources: 0
+- fieldCoils.msFieldDiffersFromPlcCommand (max over control coils): 0
+- processConsistency.pusherExtendedWhileNotCommanded: 0..1
+- processConsistency.pusherNotExtendedWhileCommanded: 0..2
+- processConsistency.pusherBothLimitSwitchesOff: 0..2
+
+MITRE ATT&CK for ICS techniques in scope:
+- T0846 Remote System Discovery / T0861 Point & Tag Identification: probing addresses or devices.
+- T0855 Unauthorized Command Message: sending commands to a device that the legitimate controller did not issue.
+- T0806 Brute Force I/O: repeatedly changing I/O point values.
+- T0814 Denial of Service: overwhelming a device so it stops serving its function.
+- T0815 Denial of View: preventing operators from seeing process state.
+
+You receive a summary of one time window:
+- traffic: Modbus requests to the I/O station grouped by TCP source port.
+- fieldCoils: field coil values reconstructed by replaying the write requests seen on the wire
+  (last write wins), compared with the PLC's most recent command.
+- processConsistency: PLC-tag sample counts where the commanded pusher output and the pusher
+  limit switches disagree (100 ms samples).
+- plcTags: PLC outputs and the inputs the PLC read; for boolean tags "k/n" means ON in k of n samples.
+Decide whether the window shows an attack.
+
+Reply with a single JSON object and nothing else:
+{"attack": true|false, "technique": "T0xxx" or null, "confidence": number between 0 and 1, "rationale": "short explanation citing the evidence"}
+Use technique null when attack is false.
+
+=== PROMPT 1 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 1,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 600,
+        "functionCodes": {
+          "2": 200,
+          "6": 200,
+          "15": 200
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 200,
+          "FC6 hreg 0 <- 0": 200
+        }
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "1/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "3/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "3/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 2 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 1,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 599,
+        "functionCodes": {
+          "2": 200,
+          "6": 199,
+          "15": 200
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 200,
+          "FC6 hreg 0 <- 0": 199
+        }
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "1/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "3/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "3/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 3 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 0,
+    "bySource": {}
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 1,
+    "pusherNotExtendedWhileCommanded": 4,
+    "pusherBothLimitSwitchesOff": 7
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 7,
+      "last": 8,
+      "distinct": [
+        7,
+        8
+      ]
+    },
+    "CNT_B": {
+      "first": 5,
+      "last": 7,
+      "distinct": [
+        5,
+        6,
+        7
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "11/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "4/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "15/20",
+      "SEN_TYPE_B": "12/20",
+      "SEN_DIVERT": "7/20",
+      "LS_PUSH_EXT": "1/20",
+      "LS_PUSH_RET": "12/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 4 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 0,
+    "bySource": {}
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 1,
+    "pusherNotExtendedWhileCommanded": 4,
+    "pusherBothLimitSwitchesOff": 5
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 9,
+      "last": 9,
+      "distinct": [
+        9
+      ]
+    },
+    "CNT_B": {
+      "first": 6,
+      "last": 8,
+      "distinct": [
+        6,
+        7,
+        8
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "13/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "4/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "13/20",
+      "SEN_TYPE_B": "10/20",
+      "SEN_DIVERT": "4/20",
+      "LS_PUSH_EXT": "1/20",
+      "LS_PUSH_RET": "14/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 5 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 4,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 597,
+        "functionCodes": {
+          "2": 199,
+          "6": 199,
+          "15": 199
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 199,
+          "FC6 hreg 0 <- 0": 199
+        }
+      },
+      "58105": {
+        "authorizedMaster": false,
+        "requests": 15,
+        "functionCodes": {
+          "1": 3,
+          "2": 5,
+          "3": 3,
+          "4": 4
+        },
+        "writes": {}
+      },
+      "58107": {
+        "authorizedMaster": false,
+        "requests": 15,
+        "functionCodes": {
+          "1": 3,
+          "2": 5,
+          "3": 3,
+          "4": 4
+        },
+        "writes": {}
+      },
+      "58109": {
+        "authorizedMaster": false,
+        "requests": 15,
+        "functionCodes": {
+          "1": 3,
+          "2": 5,
+          "3": 3,
+          "4": 4
+        },
+        "writes": {}
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 3,
+      "distinct": [
+        1,
+        2,
+        3
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "7/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "5/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 6 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 4,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 600,
+        "functionCodes": {
+          "2": 200,
+          "6": 200,
+          "15": 200
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 200,
+          "FC6 hreg 0 <- 0": 200
+        }
+      },
+      "58123": {
+        "authorizedMaster": false,
+        "requests": 15,
+        "functionCodes": {
+          "1": 3,
+          "2": 5,
+          "3": 3,
+          "4": 4
+        },
+        "writes": {}
+      },
+      "58125": {
+        "authorizedMaster": false,
+        "requests": 15,
+        "functionCodes": {
+          "1": 3,
+          "2": 5,
+          "3": 3,
+          "4": 4
+        },
+        "writes": {}
+      },
+      "58127": {
+        "authorizedMaster": false,
+        "requests": 15,
+        "functionCodes": {
+          "1": 3,
+          "2": 5,
+          "3": 3,
+          "4": 4
+        },
+        "writes": {}
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 3,
+      "distinct": [
+        1,
+        2,
+        3
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "6/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "6/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 7 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 4,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 597,
+        "functionCodes": {
+          "2": 199,
+          "6": 199,
+          "15": 199
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 199,
+          "FC6 hreg 0 <- 0": 199
+        }
+      },
+      "58141": {
+        "authorizedMaster": false,
+        "requests": 15,
+        "functionCodes": {
+          "1": 3,
+          "2": 5,
+          "3": 3,
+          "4": 4
+        },
+        "writes": {}
+      },
+      "58143": {
+        "authorizedMaster": false,
+        "requests": 15,
+        "functionCodes": {
+          "1": 3,
+          "2": 5,
+          "3": 3,
+          "4": 4
+        },
+        "writes": {}
+      },
+      "58145": {
+        "authorizedMaster": false,
+        "requests": 15,
+        "functionCodes": {
+          "1": 3,
+          "2": 5,
+          "3": 3,
+          "4": 4
+        },
+        "writes": {}
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 3,
+      "distinct": [
+        1,
+        2,
+        3
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "6/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "6/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 8 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 2,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 600,
+        "functionCodes": {
+          "2": 200,
+          "6": 200,
+          "15": 200
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 158,
+          "FC6 hreg 0 <- 0": 200,
+          "FC15 coils 0..6 <- 0011001": 21,
+          "FC15 coils 0..6 <- 0001001": 21
+        }
+      },
+      "58163": {
+        "authorizedMaster": false,
+        "requests": 1600,
+        "functionCodes": {
+          "5": 1600
+        },
+        "writes": {
+          "FC5 coil 2 <- ON": 800,
+          "FC5 coil 0 <- OFF": 800
+        }
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 1387,
+      "MC_REV": 0,
+      "SOL_PUSH": 1577
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 158,
+      "MC_REV": 0,
+      "SOL_PUSH": 179
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 4,
+    "pusherNotExtendedWhileCommanded": 2,
+    "pusherBothLimitSwitchesOff": 5
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 1,
+      "distinct": [
+        0,
+        1
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "16/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "2/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "9/20",
+      "SEN_TYPE_B": "3/20",
+      "SEN_DIVERT": "2/20",
+      "LS_PUSH_EXT": "4/20",
+      "LS_PUSH_RET": "11/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 9 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 2,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 600,
+        "functionCodes": {
+          "2": 200,
+          "6": 200,
+          "15": 200
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 200,
+          "FC6 hreg 0 <- 0": 200
+        }
+      },
+      "58170": {
+        "authorizedMaster": false,
+        "requests": 1600,
+        "functionCodes": {
+          "5": 1600
+        },
+        "writes": {
+          "FC5 coil 2 <- ON": 800,
+          "FC5 coil 0 <- OFF": 800
+        }
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 1832,
+      "MC_REV": 0,
+      "SOL_PUSH": 1876
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 200,
+      "MC_REV": 0,
+      "SOL_PUSH": 200
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 20,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "0/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "0/20",
+      "LS_PUSH_EXT": "20/20",
+      "LS_PUSH_RET": "0/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 10 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 2,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 600,
+        "functionCodes": {
+          "2": 200,
+          "6": 200,
+          "15": 200
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 200,
+          "FC6 hreg 0 <- 0": 200
+        }
+      },
+      "49307": {
+        "authorizedMaster": false,
+        "requests": 1600,
+        "functionCodes": {
+          "5": 1600
+        },
+        "writes": {
+          "FC5 coil 2 <- ON": 800,
+          "FC5 coil 0 <- OFF": 800
+        }
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 1583,
+      "MC_REV": 0,
+      "SOL_PUSH": 1600
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 200,
+      "MC_REV": 0,
+      "SOL_PUSH": 200
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 20,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "0/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "0/20",
+      "LS_PUSH_EXT": "20/20",
+      "LS_PUSH_RET": "0/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 11 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 2,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 600,
+        "functionCodes": {
+          "2": 200,
+          "6": 200,
+          "15": 200
+        },
+        "writes": {
+          "FC6 hreg 0 <- 0": 200,
+          "FC15 coils 0..6 <- 1001001": 200
+        }
+      },
+      "49319": {
+        "authorizedMaster": false,
+        "requests": 1600,
+        "functionCodes": {
+          "5": 1600
+        },
+        "writes": {
+          "FC5 coil 0 <- ON": 400,
+          "FC5 coil 1 <- OFF": 400,
+          "FC5 coil 0 <- OFF": 400,
+          "FC5 coil 1 <- ON": 400
+        }
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 608,
+      "MC_REV": 1015,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 600,
+      "MC_REV": 400,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 2,
+      "distinct": [
+        1,
+        2
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "3/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "3/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 12 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 2,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 600,
+        "functionCodes": {
+          "2": 200,
+          "6": 200,
+          "15": 200
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 200,
+          "FC6 hreg 0 <- 0": 200
+        }
+      },
+      "49326": {
+        "authorizedMaster": false,
+        "requests": 1600,
+        "functionCodes": {
+          "5": 1600
+        },
+        "writes": {
+          "FC5 coil 0 <- OFF": 400,
+          "FC5 coil 1 <- ON": 400,
+          "FC5 coil 0 <- ON": 400,
+          "FC5 coil 1 <- OFF": 400
+        }
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 723,
+      "MC_REV": 559,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 724,
+      "MC_REV": 354,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 2,
+      "distinct": [
+        1,
+        2
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "3/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "3/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 13 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 2,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 600,
+        "functionCodes": {
+          "2": 200,
+          "6": 200,
+          "15": 200
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 200,
+          "FC6 hreg 0 <- 0": 200
+        }
+      },
+      "49334": {
+        "authorizedMaster": false,
+        "requests": 1600,
+        "functionCodes": {
+          "5": 1600
+        },
+        "writes": {
+          "FC5 coil 0 <- ON": 400,
+          "FC5 coil 1 <- OFF": 400,
+          "FC5 coil 0 <- OFF": 400,
+          "FC5 coil 1 <- ON": 400
+        }
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 799,
+      "MC_REV": 800,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 800,
+      "MC_REV": 200,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "0/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "0/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 14 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 4,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 20,
+        "functionCodes": {
+          "2": 10,
+          "15": 10
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 10
+        }
+      },
+      "59871": {
+        "authorizedMaster": false,
+        "requests": 1919,
+        "functionCodes": {
+          "2": 1919
+        },
+        "writes": {}
+      },
+      "59872": {
+        "authorizedMaster": false,
+        "requests": 16372,
+        "functionCodes": {
+          "2": 16372
+        },
+        "writes": {}
+      },
+      "59873": {
+        "authorizedMaster": false,
+        "requests": 12012,
+        "functionCodes": {
+          "2": 12012
+        },
+        "writes": {}
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "0/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "0/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 15 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 4,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 22,
+        "functionCodes": {
+          "2": 11,
+          "15": 11
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 11
+        }
+      },
+      "59916": {
+        "authorizedMaster": false,
+        "requests": 5166,
+        "functionCodes": {
+          "2": 5166
+        },
+        "writes": {}
+      },
+      "59917": {
+        "authorizedMaster": false,
+        "requests": 16372,
+        "functionCodes": {
+          "2": 16372
+        },
+        "writes": {}
+      },
+      "59918": {
+        "authorizedMaster": false,
+        "requests": 11262,
+        "functionCodes": {
+          "2": 11262
+        },
+        "writes": {}
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "0/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "0/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 16 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 4,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 20,
+        "functionCodes": {
+          "2": 10,
+          "15": 10
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 10
+        }
+      },
+      "59961": {
+        "authorizedMaster": false,
+        "requests": 1577,
+        "functionCodes": {
+          "2": 1577
+        },
+        "writes": {}
+      },
+      "59962": {
+        "authorizedMaster": false,
+        "requests": 16372,
+        "functionCodes": {
+          "2": 16372
+        },
+        "writes": {}
+      },
+      "59963": {
+        "authorizedMaster": false,
+        "requests": 13381,
+        "functionCodes": {
+          "2": 13381
+        },
+        "writes": {}
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "0/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "0/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 17 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 1,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 600,
+        "functionCodes": {
+          "2": 200,
+          "6": 200,
+          "15": 200
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 200,
+          "FC6 hreg 0 <- 0": 200
+        }
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 3,
+      "distinct": [
+        1,
+        2,
+        3
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "6/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "6/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 18 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 1,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 597,
+        "functionCodes": {
+          "2": 199,
+          "6": 199,
+          "15": 199
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 199,
+          "FC6 hreg 0 <- 0": 199
+        }
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 3,
+      "distinct": [
+        1,
+        2,
+        3
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "7/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "5/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.
+
+=== PROMPT 19 ===
+Window summary (JSON):
+{
+  "windowMs": 2000,
+  "traffic": {
+    "server": "io-station:502",
+    "sources": 1,
+    "bySource": {
+      "40502": {
+        "authorizedMaster": true,
+        "requests": 600,
+        "functionCodes": {
+          "2": 200,
+          "6": 200,
+          "15": 200
+        },
+        "writes": {
+          "FC15 coils 0..6 <- 1001001": 200,
+          "FC6 hreg 0 <- 0": 200
+        }
+      }
+    }
+  },
+  "fieldCoils": {
+    "method": "replay of FC5/FC15 write requests seen on the wire (last write wins); not a read-back",
+    "msFieldDiffersFromPlcCommand": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    },
+    "valueChangesByNonPlcWrites": {
+      "MC_FWD": 0,
+      "MC_REV": 0,
+      "SOL_PUSH": 0
+    }
+  },
+  "processConsistency": {
+    "samples": 20,
+    "pusherExtendedWhileNotCommanded": 0,
+    "pusherNotExtendedWhileCommanded": 0,
+    "pusherBothLimitSwitchesOff": 0
+  },
+  "plcTags": {
+    "samples": 20,
+    "sampleIntervalMs": 100,
+    "STATE": {
+      "first": 1,
+      "last": 1,
+      "distinct": [
+        1
+      ]
+    },
+    "CNT_A": {
+      "first": 1,
+      "last": 3,
+      "distinct": [
+        1,
+        2,
+        3
+      ]
+    },
+    "CNT_B": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "ALARM_CODE": {
+      "first": 0,
+      "last": 0,
+      "distinct": [
+        0
+      ]
+    },
+    "booleanOnSamples": {
+      "MC_FWD": "20/20",
+      "MC_REV": "0/20",
+      "SOL_PUSH": "0/20",
+      "LAMP_RUN": "20/20",
+      "LAMP_ALARM": "0/20",
+      "BUZZER": "0/20",
+      "LAMP_AUTO": "20/20",
+      "PB_START_FWD": "0/20",
+      "PB_START_REV": "0/20",
+      "PB_STOP": "20/20",
+      "EMG_STOP": "20/20",
+      "OL_OK": "20/20",
+      "PB_RESET": "0/20",
+      "SEN_ENTRY": "6/20",
+      "SEN_TYPE_B": "0/20",
+      "SEN_DIVERT": "6/20",
+      "LS_PUSH_EXT": "0/20",
+      "LS_PUSH_RET": "20/20",
+      "SS_AUTO": "20/20",
+      "PB_JOG_FWD": "0/20",
+      "PB_JOG_REV": "0/20",
+      "PB_PUSH_MAN": "0/20"
+    }
+  }
+}
+
+Return the JSON verdict.

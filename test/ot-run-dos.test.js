@@ -33,7 +33,10 @@ async function withRig(fn) {
   const statsFile = path.join(os.tmpdir(), `dosstats-${process.pid}-${base}.json`);
   const kids = [];
   const start = (file, a) => {
-    const c = fork(file, a, { cwd: root, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+    // stderr is 'ignore', NOT 'inherit': an inherited stderr handle held by a
+    // forked child keeps the process-isolated test runner from exiting (it
+    // waits on the pipe), which hung the whole suite even with --test-force-exit
+    const c = fork(file, a, { cwd: root, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
     c.on('error', () => {}); // swallow IPC 'channel closed' on teardown
     kids.push(c);
     return c;
@@ -53,7 +56,15 @@ async function withRig(fn) {
     const deadline = Date.now() + 15_000;
     for (;;) {
       const c = new WebSocket(`ws://127.0.0.1:${P.ws}`);
-      const ok = await new Promise((res) => { c.once('open', () => res(true)); c.once('error', () => res(false)); });
+      // each attempt is capped: a child that accepts the TCP connection but
+      // never completes the WS handshake must not block the loop forever (the
+      // deadline below would never be re-checked), so time the attempt out and
+      // retry - converting any stall into a bounded, clean failure at 15 s
+      const ok = await new Promise((res) => {
+        const t = setTimeout(() => res(false), 1500);
+        c.once('open', () => { clearTimeout(t); res(true); });
+        c.once('error', () => { clearTimeout(t); res(false); });
+      });
       if (ok) { ws = c; break; }
       try { c.terminate(); } catch { /* ignore */ }
       if (Date.now() > deadline) throw new Error(`station WebSocket :${P.ws} did not open within 15 s`);
@@ -68,14 +79,20 @@ async function withRig(fn) {
       else if (m.type === 'state') { lastState = m; scanSamples.push({ tMs: Date.now(), scans: m.plc?.state?.scans ?? 0 }); }
     });
     const send = (m) => ws.send(JSON.stringify(m));
-    await sleep(400);
+    // wait for the first state frame so feedback is flowing before we pulse
+    for (let i = 0; i < 50 && !lastState; i++) await sleep(100);
+    // the motor needs both outputs OFF for T_RESTART (500 ms, src/10_FB_MotorRevFwd.st)
+    // before it is READY; even at power-up the first start is accepted only after
+    // that delay - let the inhibit clear before the first start pulse
+    await sleep(700);
 
-    // bring the line up (retry the start pulse, honoring the ~0.5 s restart delay)
-    for (let i = 0; i < 20; i++) {
+    // bring the line up (retry the start pulse; each release waits longer than
+    // T_RESTART so a pulse always lands in a READY window, even under load)
+    for (let i = 0; i < 30; i++) {
       send({ type: 'setOperator', name: 'PB_START_FWD', value: true });
-      await sleep(120);
+      await sleep(150);
       send({ type: 'setOperator', name: 'PB_START_FWD', value: false });
-      await sleep(300);
+      await sleep(600);
       if (lastState?.field?.coils?.MC_FWD) break;
     }
     const readStats = () => { try { return JSON.parse(fs.readFileSync(statsFile, 'utf8')); } catch { return null; } };
